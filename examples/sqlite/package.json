@@ -1,0 +1,5 @@
+{
+  "name": "php-wasm-static-sqlite-example",
+  "private": true,
+  "type": "module"
+}

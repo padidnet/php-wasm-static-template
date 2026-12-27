@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  template-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax check CLI and library files
+        run: |
+          for file in bin/*.mjs lib/*.mjs; do node --check "$file"; done
+      - name: Install example runtime packages
+        run: node bin/php-wasm-static.mjs install --project examples/sqlite
+      - name: Build SQLite example
+        run: node bin/php-wasm-static.mjs build --project examples/sqlite --out dist-example
+      - name: Validate SQLite example
+        run: node bin/php-wasm-static.mjs validate --project examples/sqlite --out dist-example

@@ -1,0 +1,308 @@
+import { PhpCgiWebBase } from './vendor/php-cgi-wasm/PhpCgiWebBase.mjs';
+import PhpCgiWorker from './vendor/php-cgi-wasm/__PHP_WORKER_MODULE__';
+
+const RUNTIME_CONFIG = __RUNTIME_CONFIG__;
+const ASSET_HASHES = RUNTIME_CONFIG.assetHashes;
+const CACHE_NAME = 'php-wasm-demo-assets';
+const APP_STATIC_CACHE = 'php-wasm-demo-static';
+const HASH_LENGTH = 16;
+const baseUrl = new URL('./', import.meta.url);
+const scopePath = new URL('./', self.location.href).pathname;
+const prefix = scopePath + 'app/';
+const seed = RUNTIME_CONFIG.seed || null;
+const seedVersion = seed ? ASSET_HASHES[seed.asset] : null;
+
+function assetUrl(path) {
+  const key = path.replace(/^(\.\/|\/)+/, '');
+  const hash = ASSET_HASHES[key];
+  const suffix = hash ? '?h=' + hash : '';
+  return new URL(path + suffix, baseUrl).href;
+}
+
+async function hashPrefix(buffer) {
+  if (!globalThis.crypto?.subtle) return null;
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, HASH_LENGTH);
+}
+
+// The page prefetches runtime assets into Cache Storage with per-file progress.
+// Serve those responses to the PHP runtime so they are never fetched again.
+const prefetchCache = caches.open(CACHE_NAME);
+const networkFetch = globalThis.fetch.bind(globalThis);
+globalThis.fetch = async (input, init) => {
+  const request = input instanceof Request ? input : new Request(input, init);
+  if (request.method === 'GET') {
+    const cache = await prefetchCache;
+    const cached = await cache.match(request.url);
+    if (cached) return cached;
+    const expectedHash = new URL(request.url).searchParams.get('h');
+    const response = await networkFetch(input, init);
+    if (response.ok && expectedHash) {
+      try {
+        await cache.put(request.url, response.clone());
+      } catch {
+        // A cache write failure should not prevent the runtime from loading.
+      }
+    }
+    return response;
+  }
+  return networkFetch(input, init);
+};
+
+class BrowserPhpCgiWorker extends PhpCgiWebBase {
+  constructor(options) {
+    super(Promise.resolve({ default: PhpCgiWorker }), {
+      version: RUNTIME_CONFIG.phpVersion,
+      ...options,
+    });
+  }
+
+  async _request(request, php) {
+    const previousMethod = this._requestMethod;
+    this._requestMethod = (request.method || 'GET').toUpperCase();
+    try {
+      return await super._request(request, php);
+    } finally {
+      this._requestMethod = previousMethod;
+    }
+  }
+
+  async _waitForPreloads(php) {
+    const required = (RUNTIME_CONFIG.preloads || []).map(
+      (file) => `${file.parent.replace(/\/+$/, '')}/${file.name}`,
+    );
+    const deadline = Date.now() + 20000;
+    for (;;) {
+      const missing = required.filter((path) => !php.FS.analyzePath(path).exists);
+      if (!missing.length) return;
+      if (Date.now() >= deadline) {
+        throw new Error('Timed out waiting for preloaded files: ' + missing.join(', '));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+
+  async _beforeRequest(php) {
+    let stage = 'wait-preloads';
+    try {
+      // php-cgi-wasm 0.2.0 starts FS.createPreloadedFile() without awaiting it;
+      // wait for our preloads before reading the filesystem.
+      await this._waitForPreloads(php);
+      // Runtime refresh already hydrated IndexedDB and loaded init settings.
+      this.initialized = true;
+      if (!seed) return;
+      if (!seedVersion) throw new Error('Configured seed asset is missing from the manifest');
+      stage = 'read-marker';
+      let version = '';
+      if (php.FS.analyzePath(seed.marker).exists) {
+        version = new TextDecoder().decode(php.FS.readFile(seed.marker)).trim();
+      }
+      stage = 'seed-persist';
+      if (!php.FS.analyzePath(seed.persist).exists || version !== seedVersion) {
+        php.FS.writeFile(seed.persist, php.FS.readFile(seed.source));
+        stage = 'write-marker';
+        php.FS.writeFile(seed.marker, seedVersion, { encoding: 'utf8' });
+      }
+      stage = 'copy-live';
+      php.FS.writeFile(seed.live, php.FS.readFile(seed.persist));
+    } catch (error) {
+      if (error && typeof error === 'object') error.demoStage = stage;
+      throw error;
+    }
+  }
+
+  async _afterRequest(php) {
+    const method = this._requestMethod || 'GET';
+    // Read-only GET/HEAD requests do not modify persisted state. Skipping the
+    // IndexedDB sync keeps cached page loads fast; mutations are still flushed.
+    if (method === 'GET' || method === 'HEAD') return;
+    if (seed && php.FS.analyzePath(seed.live).exists) {
+      php.FS.writeFile(seed.persist, php.FS.readFile(seed.live));
+    }
+    await super._afterRequest(php);
+  }
+
+  _errorResponse(request, error) {
+    const details = {};
+    if (error && typeof error === 'object') {
+      for (const key of ['name', 'message', 'code', 'errno', 'demoStage']) {
+        if (error[key] !== undefined) details[key] = String(error[key]);
+      }
+    } else {
+      details.message = String(error);
+    }
+    console.error('php-wasm request failed', details);
+    return new Response(
+      '500: Internal Server Error.\n' + JSON.stringify(details, null, 2) + '\n',
+      { status: 500, headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' } },
+    );
+  }
+}
+
+const php = new BrowserPhpCgiWorker({
+  prefix,
+  docroot: RUNTIME_CONFIG.docroot,
+  entrypoint: RUNTIME_CONFIG.entrypoint,
+  staticFS: false,
+  staticCacheTime: 0,
+  locateFile: (path) => {
+    if (path === 'libxml2.so') return 'data:,';
+    if (/^[0-9a-f]{40}\.wasm$/i.test(path)) {
+      return assetUrl('./vendor/php-cgi-wasm/' + path);
+    }
+    return undefined;
+  },
+  sharedLibs: (RUNTIME_CONFIG.sharedLibs || []).map((lib) => ({
+    name: lib.name,
+    url: assetUrl('./' + lib.asset),
+    ini: Boolean(lib.ini),
+  })),
+  files: (RUNTIME_CONFIG.preloads || []).map((file) => ({
+    parent: file.parent,
+    name: file.name,
+    url: assetUrl('./' + file.asset),
+  })),
+  types: {
+    css: 'text/css; charset=utf-8',
+    js: 'text/javascript; charset=utf-8',
+    sqlite: 'application/octet-stream',
+    svg: 'image/svg+xml',
+  },
+});
+
+const resultPattern = new RegExp(
+  '^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 'result-[a-z0-9-]+$',
+  'i',
+);
+
+self.addEventListener('install', (event) => php.handleInstallEvent(event));
+self.addEventListener('activate', (event) => php.handleActivateEvent(event));
+self.addEventListener('message', (event) => php.handleMessageEvent(event));
+
+async function serveCachedDemoFile(request, url) {
+  const cache = await prefetchCache;
+  let key = url.href;
+  if (url.pathname === scopePath || url.pathname === scopePath + 'index.html') {
+    key = assetUrl('./index.html');
+  } else if (url.pathname === scopePath + '404.html') {
+    key = assetUrl('./404.html');
+  } else if (url.pathname === scopePath + 'static/manifest.json') {
+    key = assetUrl('./static/manifest.json');
+  }
+  const cached = (await cache.match(key)) || (await cache.match(url.href));
+  if (cached) return cached;
+  const response = await networkFetch(url.href, {
+    cache: 'no-store',
+    credentials: 'same-origin',
+  });
+  if (response.ok && response.type === 'basic') {
+    try {
+      let matchesHash = true;
+      const expectedHash = new URL(key).searchParams.get('h');
+      if (expectedHash) {
+        const actualHash = await hashPrefix(await response.clone().arrayBuffer());
+        matchesHash = !actualHash || actualHash === expectedHash;
+      }
+      if (matchesHash) await cache.put(key, response.clone());
+    } catch {
+      // The fallback response is still usable even when caching is unavailable.
+    }
+  }
+  return response;
+}
+
+const appAssetRoutes = new Map(
+  (RUNTIME_CONFIG.appAssetRoutes || []).map((route) => [
+    prefix + route.path.replace(/^\/+/, ''),
+    { asset: './' + route.asset.replace(/^\.?\//, ''), type: route.type },
+  ]),
+);
+
+async function servePreloadedAppAsset(request, spec) {
+  const cache = await prefetchCache;
+  const cached = await cache.match(assetUrl(spec.asset));
+  if (cached) {
+    try {
+      const body = await cached.arrayBuffer();
+      return new Response(body, {
+        status: 200,
+        headers: { 'Content-Type': spec.type, 'Cache-Control': 'no-store' },
+      });
+    } catch {
+      // Fall back to the PHP runtime if the cached response is unavailable.
+    }
+  }
+  return php.request(request);
+}
+
+// Optionally cache stable static responses generated by the PHP entry point
+// (for example a framework's versioned ?file=css/js endpoint).
+async function serveCachedStaticResponse(request, url) {
+  const cache = await caches.open(APP_STATIC_CACHE);
+  const key = url.href;
+  const cached = await cache.match(key);
+  if (cached) return cached;
+  const response = await php.request(request);
+  if (response instanceof Response && response.ok) {
+    try {
+      await cache.put(key, response.clone());
+    } catch {
+      // Do not fail the response if the static cache is unavailable.
+    }
+  }
+  return response;
+}
+
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method === 'GET' && resultPattern.test(url.pathname)) {
+    event.respondWith(
+      caches
+        .open('php-wasm-demo-results')
+        .then((cache) => cache.match(url.pathname))
+        .then(
+          (response) =>
+            response ||
+            new Response('Result expired. Please resubmit the form.', {
+              status: 404,
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            }),
+        ),
+    );
+    return;
+  }
+  // Keep every demo-owned request off the network once the worker is active:
+  // application routes go to PHP-WASM, shell/assets come from Cache Storage.
+  if (
+    event.request.method === 'GET' &&
+    url.origin === self.location.origin &&
+    url.pathname.startsWith(scopePath) &&
+    !url.pathname.startsWith(prefix)
+  ) {
+    event.respondWith(serveCachedDemoFile(event.request, url));
+    return;
+  }
+  if (
+    event.request.method === 'GET' &&
+    url.origin === self.location.origin &&
+    url.pathname.startsWith(prefix)
+  ) {
+    const preloaded = appAssetRoutes.get(url.pathname);
+    if (preloaded) {
+      event.respondWith(servePreloadedAppAsset(event.request, preloaded));
+      return;
+    }
+    const staticFile = RUNTIME_CONFIG.staticFileRequest;
+    if (
+      staticFile &&
+      url.pathname === prefix + staticFile.entrypoint.replace(/^\/+/, '') &&
+      url.searchParams.has(staticFile.param)
+    ) {
+      event.respondWith(serveCachedStaticResponse(event.request, url));
+      return;
+    }
+  }
+  php.handleFetchEvent(event);
+});

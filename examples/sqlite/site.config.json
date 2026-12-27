@@ -1,0 +1,6 @@
+{
+  "title": "PHP-WASM SQLite Example",
+  "tagline": "Plain PHP 8.4 + SQLite running entirely in your browser",
+  "repoUrl": "https://github.com/padidnet/php-wasm-static-template/tree/main/examples/sqlite",
+  "repoLabel": "php-wasm-static-template/examples/sqlite"
+}

@@ -1,0 +1,65 @@
+name: static PHP-WASM demo
+
+on:
+  workflow_call:
+    inputs:
+      config:
+        type: string
+        default: php-wasm.config.mjs
+      prepare_command:
+        type: string
+        default: ""
+      publish:
+        type: boolean
+        default: false
+      publish_message:
+        type: string
+        default: Update static PHP-WASM demo
+      out:
+        type: string
+        default: dist-static-demo
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install project dependencies
+        run: npm install --no-package-lock
+      - name: Prepare app source
+        if: ${{ inputs.prepare_command != '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREPARE_COMMAND: ${{ inputs.prepare_command }}
+        run: bash -euo pipefail -c "$PREPARE_COMMAND"
+      - name: Install php-wasm runtime packages
+        env:
+          CONFIG: ${{ inputs.config }}
+        run: npx php-wasm-static install --config "$CONFIG"
+      - name: Build browser demo
+        env:
+          CONFIG: ${{ inputs.config }}
+          OUT: ${{ inputs.out }}
+        run: npx php-wasm-static build --config "$CONFIG" --out "$OUT"
+      - name: Validate browser demo
+        env:
+          CONFIG: ${{ inputs.config }}
+          OUT: ${{ inputs.out }}
+        run: npx php-wasm-static validate --config "$CONFIG" --out "$OUT"
+      - name: Publish browser demo to gh-pages
+        if: ${{ inputs.publish }}
+        env:
+          CONFIG: ${{ inputs.config }}
+          OUT: ${{ inputs.out }}
+          MESSAGE: ${{ inputs.publish_message }}
+        run: npx php-wasm-static publish "$OUT" gh-pages "$MESSAGE" --config "$CONFIG"

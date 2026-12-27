@@ -1,0 +1,25 @@
+{
+  "name": "php-wasm-static-template",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Run PHP apps entirely in the browser on static hosting with php-wasm",
+  "license": "MIT",
+  "bin": {
+    "php-wasm-static": "bin/php-wasm-static.mjs"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "runtime",
+    "scripts",
+    "assets",
+    "site.config.json",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build:example": "node bin/php-wasm-static.mjs build --project examples/sqlite --out dist-example",
+    "check": "node bin/php-wasm-static.mjs validate --project examples/sqlite --out dist-example"
+  }
+}
