@@ -98,7 +98,6 @@ class BrowserPhpCgiWorker extends PhpCgiWebBase {
   }
 
   _applyRequestHeaders(request) {
-    for (const key of this.forwardedHeaderKeys || []) delete this.env[key];
     const forwarded = [];
     const skip = new Set([
       'cookie',
@@ -114,6 +113,12 @@ class BrowserPhpCgiWorker extends PhpCgiWebBase {
       const key = 'HTTP_' + name.toUpperCase().replace(/[^A-Z0-9]/g, '_');
       this.env[key] = value;
       forwarded.push(key);
+    }
+    // CGI environment variables persist across PHP requests in php-cgi-wasm,
+    // so clear headers that were present on the previous request but not this
+    // one. Otherwise e.g. X-Requested-With would leak into normal navigation.
+    for (const key of this.forwardedHeaderKeys || []) {
+      if (!forwarded.includes(key)) this.env[key] = '';
     }
     this.forwardedHeaderKeys = forwarded;
   }
