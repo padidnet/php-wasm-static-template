@@ -80,8 +80,8 @@ download from the initial loader manifest:
 { package: "php-wasm-zlib", lazy: true, files: [/* ... */] }
 ```
 
-Deferred files still appear in the app's asset URLs and confighashes, but the
-loader does not download them up front. The Service Worker fetches, SHA-256
+Deferred files still appear in the app's asset URLs and config/hash data, but
+the loader does not download them up front. The Service Worker fetches, SHA-256
 verifies, and caches them on first runtime demand (for example when PHP
 initializes an `ini: true` extension or opens a side library). Note that an
 extension loaded from `php.ini` is still requested during PHP startup, so its
