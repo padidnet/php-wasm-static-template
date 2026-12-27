@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "phpVersion": "8.4",
+  "files": [
+    {
+      "url": "vendor/php-cgi-wasm/ac940362a0c6b423813d6981d18b31289fec41c5.wasm?h=36aa47997047fa37",
+      "hash": "36aa47997047fa37",
+      "bytes": 12942504,
+      "label": "PHP 8.4 WebAssembly runtime"
+    },
+    {
+      "url": "vendor/php-wasm-sqlite/php8.4-sqlite.so?h=e9a0b127b4be0ec4",
+      "hash": "e9a0b127b4be0ec4",
+      "bytes": 81441,
+      "label": "PHP SQLite extension"
+    },
+    {
+      "url": "vendor/php-wasm-sqlite/libsqlite3.so?h=15f9a98286fbac3c",
+      "hash": "15f9a98286fbac3c",
+      "bytes": 2908686,
+      "label": "SQLite library"
+    },
+    {
+      "url": "vendor/php-wasm-zlib/php8.4-zlib.so?h=5f012faf28272ddf",
+      "hash": "5f012faf28272ddf",
+      "bytes": 96634,
+      "label": "PHP zlib extension"
+    },
+    {
+      "url": "vendor/php-wasm-zlib/libz.so?h=172a584d48242ea9",
+      "hash": "172a584d48242ea9",
+      "bytes": 109185,
+      "label": "zlib library"
+    }
+  ]
+}
