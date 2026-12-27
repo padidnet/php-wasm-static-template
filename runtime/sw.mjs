@@ -94,11 +94,34 @@ class BrowserPhpCgiWorker extends PhpCgiWebBase {
       version: RUNTIME_CONFIG.phpVersion,
       ...options,
     });
+    this.forwardedHeaderKeys = [];
+  }
+
+  _applyRequestHeaders(request) {
+    for (const key of this.forwardedHeaderKeys || []) delete this.env[key];
+    const forwarded = [];
+    const skip = new Set([
+      'cookie',
+      'host',
+      'content-length',
+      'content-type',
+      'connection',
+      'transfer-encoding',
+    ]);
+    for (const [rawName, value] of request.headers) {
+      const name = rawName.toLowerCase();
+      if (skip.has(name)) continue;
+      const key = 'HTTP_' + name.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+      this.env[key] = value;
+      forwarded.push(key);
+    }
+    this.forwardedHeaderKeys = forwarded;
   }
 
   async _request(request, php) {
     const previousMethod = this._requestMethod;
     this._requestMethod = (request.method || 'GET').toUpperCase();
+    this._applyRequestHeaders(request);
     try {
       return await super._request(request, php);
     } finally {
