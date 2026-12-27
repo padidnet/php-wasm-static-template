@@ -39,7 +39,7 @@ jobs:
       - name: Prepare app source
         if: ${{ inputs.prepare_command != '' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           PREPARE_COMMAND: ${{ inputs.prepare_command }}
         run: bash -euo pipefail -c "$PREPARE_COMMAND"
       - name: Install php-wasm runtime packages
