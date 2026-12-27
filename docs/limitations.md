@@ -26,9 +26,25 @@ PHP server. Read this before adapting a project.
 - **Service Workers + Cache Storage are required.** The site must run in a
   secure context (`https://` or `http://localhost`). `file://` and restricted
   browser modes will not work.
-- **First load is large (~16 MiB with SQLite).** The PHP WebAssembly binary and
-  extensions are fetched once and cached by content hash. Later visits only
-  fetch changed files.
+- **First load is large (~15–16 MiB with SQLite).** The PHP WebAssembly binary
+  and extensions are fetched once and cached by content hash. Later visits only
+  fetch changed files. A shared runtime helps apps on the **same origin**: the
+  first such app downloads the runtime (~12.3 MiB PHP core plus any extensions),
+  and other apps on that origin reuse it from the origin-wide
+  `php-wasm-static-runtime` cache. Unrelated origins still download their own
+  copy because browsers isolate and partition caches per origin/top-level site.
+- **Shared runtime manifest is pinned at app build time.** Rebuild the app after
+  updating runtime packages; builds fail if the published runtime manifest is
+  missing or has a hash mismatch. Keeping an old app version does not force
+  runtime updates, and old shared runtime versions can remain in Cache Storage
+  until browser eviction/site-data clear.
+- **Deferred (`lazy`) extension assets are not optional at PHP startup unless
+  your app supports it.** PHP's `dl()` is unavailable in this php-cgi-wasm
+  build, so `ini: true` extensions are loaded when PHP initializes. Marking them
+  `lazy` removes them from the loader manifest and fetches/verifies/caches them
+  during the runtime-startup phase instead; it still downloads the bytes for
+  apps that need that extension. Apps that do not declare an extension do not
+  download it at all.
 - **Cold startup initializes PHP-WASM.** Compiling the WebAssembly runtime and
   hydrating IndexedDB can take a moment; the loader shows an animated
   `Starting PHP runtime…` state.

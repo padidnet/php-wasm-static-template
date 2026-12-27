@@ -2,3 +2,4 @@ node_modules
 dist-static-demo
 dist-example
 *.log
+dist-runtime

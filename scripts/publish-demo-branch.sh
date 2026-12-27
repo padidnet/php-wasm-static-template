@@ -17,8 +17,8 @@ cleanup() {
 trap cleanup EXIT
 
 OUT_DIR=$(cd "$OUT_DIR" && pwd)
-if [ ! -f "$OUT_DIR/index.html" ]; then
-  echo "publish-demo-branch: $OUT_DIR does not look like a built demo" >&2
+if [ ! -f "$OUT_DIR/index.html" ] && [ ! -f "$OUT_DIR/runtime-manifest.json" ]; then
+  echo "publish-demo-branch: $OUT_DIR does not look like a built demo or runtime" >&2
   exit 1
 fi
 

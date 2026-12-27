@@ -20,6 +20,8 @@
   ],
   "scripts": {
     "build:example": "node bin/php-wasm-static.mjs build --project examples/sqlite --out dist-example",
-    "check": "node bin/php-wasm-static.mjs validate --project examples/sqlite --out dist-example"
+    "check": "node bin/php-wasm-static.mjs validate --project examples/sqlite --out dist-example",
+    "build:runtime": "node bin/php-wasm-static.mjs build-runtime --project shared-runtime --out dist-runtime",
+    "validate:runtime": "node bin/php-wasm-static.mjs validate-runtime --project shared-runtime --out dist-runtime"
   }
 }

@@ -6,20 +6,35 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   template-checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Syntax check CLI and library files
         run: |
           for file in bin/*.mjs lib/*.mjs; do node --check "$file"; done
-      - name: Install example runtime packages
+          for file in runtime/loader/bootstrap.js runtime/sw.mjs runtime/form-shim.js; do node --check "$file"; done
+      - name: Install SQLite example runtime packages
         run: node bin/php-wasm-static.mjs install --project examples/sqlite
       - name: Build SQLite example
         run: node bin/php-wasm-static.mjs build --project examples/sqlite --out dist-example
       - name: Validate SQLite example
         run: node bin/php-wasm-static.mjs validate --project examples/sqlite --out dist-example
+      - name: Install shared runtime packages
+        run: node bin/php-wasm-static.mjs install --project shared-runtime
+      - name: Build shared runtime
+        run: node bin/php-wasm-static.mjs build-runtime --project shared-runtime --out dist-runtime
+      - name: Validate shared runtime
+        run: node bin/php-wasm-static.mjs validate-runtime --project shared-runtime --out dist-runtime
+      - name: Publish shared runtime to gh-pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node bin/php-wasm-static.mjs publish dist-runtime gh-pages "Update shared PHP-WASM runtime" --project shared-runtime

@@ -49,16 +49,28 @@ initial status text and the 404 base-path detection differ.
 
 | Cache | Contents |
 | --- | --- |
-| `php-wasm-demo-assets` | Manifest files under content-hash URLs, plus the hashed manifest |
+| `php-wasm-demo-assets` | App-local manifest files under content-hash URLs, plus the hashed app manifest; entries from other apps on the same origin are preserved |
+| `php-wasm-static-runtime` | Shared PHP-WASM runtime and extension assets (origin-wide, content-addressed by absolute URL) |
 | `php-wasm-demo-static` | Optional cached PHP static responses (`staticFileRequest`) |
 | `php-wasm-demo-results` | Cached HTML snapshots used by `form-shim.js` |
 | `static-v1` | Internal php-cgi-wasm cache (unused with `staticCacheTime: 0`) |
 
-The loader checks the current manifest URLs, marks cached entries, downloads
-missing/changed files up to 5 at a time, streams progress per file, verifies
-SHA-256 via Web Crypto, and only then writes Cache Storage. After a successful
-pass it prunes stale entries. Unchanged dependencies keep the same URL and stay
-cached across project updates.
+The loader checks the current manifest URLs in the app cache or the shared
+runtime cache, marks cached entries, downloads missing/changed files up to 5 at
+a time, streams progress per file, verifies SHA-256 via Web Crypto, and only
+then writes Cache Storage. After a successful pass it prunes stale entries in
+the app cache only for URLs under the app's base path, so other apps on the
+same origin keep their entries and the shared runtime cache is never pruned.
+Unchanged dependencies keep the same URL and stay cached across project
+updates and across same-origin apps.
+
+When `sharedRuntime` is configured, the app build fetches the runtime manifest,
+checks every needed runtime asset against the locally installed package hash,
+and embeds absolute runtime URLs under `runtime.files` in the app manifest. The
+app does not copy runtime binaries into its deployment. When multiple apps on
+one origin reference the same runtime URL, the second app finds every runtime
+entry already present in `php-wasm-static-runtime` and only downloads its own
+small app files. See [guide.md](guide.md#share-one-runtime-across-same-origin-apps)
 
 ## Service Worker runtime
 
@@ -69,7 +81,15 @@ cached across project updates.
 - `sharedLibs`: extension `.so` specs from `config.extensions`;
 - `appAssetRoutes`: `/app/*` GET requests served directly from the asset cache;
 - `staticFileRequest`: optional cache for a versioned PHP static endpoint;
-- `seed`: optional SQLite paths and content-hash version marker.
+- `seed`: optional SQLite paths and content-hash version marker;
+- `assetUrls`: content-addressed URLs for app and runtime assets, including
+  absolute shared-runtime URLs;
+- `sharedRuntime`: whether runtime URLs belong to the shared cache;
+- `runtimeAssetUrls`: runtime URLs the Service Worker may fetch lazily and
+  verify on demand.
+- `lazy` extension assets are omitted from the initial loader manifest; the
+  Service Worker's fetch wrapper fetches, verifies, and caches them when PHP
+  startup or runtime code first requests them.
 
 Runtime behavior worth knowing:
 

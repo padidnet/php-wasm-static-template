@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../lib/config.mjs";
-import { buildDemo } from "../lib/build.mjs";
-import { validateDemo } from "../lib/validate.mjs";
+import { buildDemo, buildRuntime } from "../lib/build.mjs";
+import { validateDemo, validateRuntime } from "../lib/validate.mjs";
 import { serveDemo } from "../lib/serve.mjs";
 
 const templateRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -34,11 +34,13 @@ function usage() {
   console.log(`Usage: php-wasm-static <command> [options]
 
 Commands:
-  install   Install the npm runtime packages listed in php-wasm.config.mjs
-  build     Build dist-static-demo/
-  validate  Verify the built manifest, hashes, pages, and Service Worker
-  serve     Serve the built demo locally
-  publish   Publish the built demo to a git branch (gh-pages by default)
+  install          Install the npm runtime packages listed in php-wasm.config.mjs
+  build            Build dist-static-demo/
+  validate         Verify the built manifest, hashes, pages, and Service Worker
+  build-runtime    Build a reusable shared runtime artifact (dist-runtime/)
+  validate-runtime Verify a shared runtime manifest and its asset hashes
+  serve            Serve the built demo locally
+  publish          Publish a built demo/runtime to a git branch (gh-pages by default)
 
 Options:
   --project <dir>       Project root containing php-wasm.config.mjs (default: .)
@@ -81,6 +83,14 @@ try {
     const config = await loadConfig(projectRoot, configPath);
     const outDir = resolve(projectRoot, flags.out || config.outDir || "dist-static-demo");
     await validateDemo({ projectRoot, templateRoot, configPath, outDir });
+  } else if (command === "build-runtime") {
+    const config = await loadConfig(projectRoot, configPath);
+    const outDir = resolve(projectRoot, flags.out || config.runtimeOutDir || "dist-runtime");
+    await buildRuntime({ projectRoot, configPath, outDir });
+  } else if (command === "validate-runtime") {
+    const config = await loadConfig(projectRoot, configPath);
+    const outDir = resolve(projectRoot, flags.out || config.runtimeOutDir || "dist-runtime");
+    await validateRuntime({ projectRoot, configPath, outDir });
   } else if (command === "serve") {
     const config = await loadConfig(projectRoot, configPath);
     const outDir = resolve(projectRoot, flags.out || config.outDir || "dist-static-demo");

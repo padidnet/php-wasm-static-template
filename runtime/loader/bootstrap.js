@@ -7,6 +7,7 @@ const progressLabel = document.getElementById('progress-label');
 const assetList = document.getElementById('asset-list');
 
 const ASSET_CACHE_NAME = 'php-wasm-demo-assets';
+const RUNTIME_CACHE_NAME = 'php-wasm-static-runtime';
 const HASH_LENGTH = 16;
 const DOWNLOAD_CONCURRENCY = 5;
 const UPDATE_CHECK_KEY = 'phpWasmDemoLastUpdateCheck';
@@ -58,7 +59,7 @@ async function hashPrefix(buffer) {
     .slice(0, HASH_LENGTH);
 }
 
-function createAssetEntry(file, baseUrl) {
+function createAssetEntry(file, baseUrl, cache) {
   const label =
     file.label ||
     new URL(file.url, baseUrl).pathname.split('/').filter(Boolean).pop() ||
@@ -88,6 +89,7 @@ function createAssetEntry(file, baseUrl) {
     label,
     url: new URL(file.url, baseUrl).href,
     total: Math.max(0, Number(file.bytes || 0)),
+    cache,
     item,
     fill,
     stateText,
@@ -178,15 +180,16 @@ export async function startStaticDemo({ basePath, deepLink = false }) {
     }
     const baseUrl = new URL(basePath, location.origin);
     const manifestUrl = new URL('static/manifest.json', baseUrl).href;
-    const cache = await caches.open(ASSET_CACHE_NAME);
+    const appCache = await caches.open(ASSET_CACHE_NAME);
+    const runtimeCache = await caches.open(RUNTIME_CACHE_NAME);
     let manifestResponse = null;
     if (!navigator.serviceWorker.controller) {
       // A hard reload bypasses the service worker and HTTP cache; reuse the
       // cached manifest so only the document itself needs the network.
       const manifestPath = new URL(manifestUrl).pathname;
-      for (const request of await cache.keys()) {
+      for (const request of await appCache.keys()) {
         if (new URL(request.url).pathname !== manifestPath) continue;
-        manifestResponse = await cache.match(request);
+        manifestResponse = await appCache.match(request);
         if (manifestResponse) break;
       }
     }
@@ -200,23 +203,32 @@ export async function startStaticDemo({ basePath, deepLink = false }) {
     const manifestHash = await hashPrefix(manifestBuffer);
     const manifest = JSON.parse(new TextDecoder().decode(manifestBuffer));
     const files = Array.isArray(manifest.files) ? manifest.files : [];
+    const runtimeFiles = Array.isArray(manifest.runtime?.files) ? manifest.runtime.files : [];
+    const appDeferredFiles = Array.isArray(manifest.deferredFiles) ? manifest.deferredFiles : [];
     const manifestCacheUrl = manifestHash
       ? `${manifestUrl}?h=${manifestHash}`
       : manifestUrl;
-    await cache.put(
+    await appCache.put(
       manifestCacheUrl,
       new Response(manifestBuffer, { headers: { 'Content-Type': 'application/json' } }),
     );
-    const expectedUrls = new Set([manifestCacheUrl]);
-    const entries = files.map((file) => {
-      const entry = createAssetEntry(file, baseUrl);
-      expectedUrls.add(entry.url);
+    const expectedAppUrls = new Set([manifestCacheUrl]);
+    for (const file of appDeferredFiles) {
+      if (file?.url) expectedAppUrls.add(new URL(file.url, baseUrl).href);
+    }
+    const runtimeEntries = runtimeFiles.map((file) =>
+      createAssetEntry(file, baseUrl, runtimeCache),
+    );
+    const appEntries = files.map((file) => {
+      const entry = createAssetEntry(file, baseUrl, appCache);
+      expectedAppUrls.add(entry.url);
       return entry;
     });
+    const entries = [...runtimeEntries, ...appEntries];
     if (status && entries.length) status.textContent = 'Checking cached assets…';
 
     const cachedChecks = await Promise.all(
-      entries.map(async (entry) => Boolean(await cache.match(entry.url))),
+      entries.map(async (entry) => Boolean(await entry.cache.match(entry.url))),
     );
     let cachedCount = 0;
     let totalBytes = 0;
@@ -309,7 +321,7 @@ export async function startStaticDemo({ basePath, deepLink = false }) {
             updatePhase();
           },
         );
-        await cache.put(entry.url, verifiedResponse);
+        await entry.cache.put(entry.url, verifiedResponse);
         activeVerifications.delete(entry);
         updateAssetEntry(entry, 'verified', entry.total);
         updatePhase();
@@ -344,10 +356,11 @@ export async function startStaticDemo({ basePath, deepLink = false }) {
       setOverallProgress(0, 0, 'done');
     }
 
-    const staleRequests = (await cache.keys()).filter(
-      (request) => !expectedUrls.has(request.url),
+    const appBaseUrl = baseUrl.href;
+    const staleRequests = (await appCache.keys()).filter(
+      (request) => request.url.startsWith(appBaseUrl) && !expectedAppUrls.has(request.url),
     );
-    await Promise.all(staleRequests.map((request) => cache.delete(request)));
+    await Promise.all(staleRequests.map((request) => appCache.delete(request)));
 
     status.textContent = 'Starting PHP runtime…';
     detail.textContent = 'Initializing the in-browser PHP 8.4 server and application.';

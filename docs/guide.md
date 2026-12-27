@@ -101,6 +101,48 @@ Add extensions, seed, routes, and the form shim as needed. See
 - **Direct asset routes.** Use `appAssetRoutes` for `/app/foo.js` files that
   can skip PHP entirely.
 
+## Share one runtime across same-origin apps
+
+A suite of apps hosted under one origin (for example multiple project pages
+under `https://<user>.github.io/`) can share the ~12–15 MiB PHP-WASM runtime:
+
+1. Build and publish a runtime artifact once:
+
+   ```sh
+   php-wasm-static install --project shared-runtime
+   php-wasm-static build-runtime --project shared-runtime --out dist-runtime
+   php-wasm-static validate-runtime --project shared-runtime --out dist-runtime
+   php-wasm-static publish dist-runtime gh-pages "Update shared runtime" --project shared-runtime
+   ```
+
+   This template repo does exactly that in `.github/workflows/ci.yml`, serving
+   <https://padidnet.github.io/php-wasm-static-template/runtime-manifest.json>.
+
+2. In each app config, point at the runtime manifest:
+
+   ```js
+   sharedRuntime: {
+     manifestUrl: "https://<user>.github.io/<runtime-repo>/runtime-manifest.json",
+   },
+   ```
+
+3. Build the app normally. The app manifest embeds the runtime entries it needs,
+   but its deployment no longer duplicates the runtime binaries. A first visit
+   to any app on that origin downloads and verifies the runtime into the shared
+   `php-wasm-static-runtime` cache; later visits to another app on the same
+   origin load it from cache. Each app still has its own `php-wasm-demo-assets`
+   entries and only prunes its own base-path entries.
+
+Keep runtime packages synchronized: if an app updates `php-cgi-wasm` or an
+extension package, rebuild and republish the shared runtime first. The app
+build fails with a clear stale/missing hash error otherwise.
+
+**Limits:** only apps on the same origin share Cache Storage. Separate
+`*.github.io` accounts, custom domains, and unrelated sites remain isolated by
+browser origin/partitioning rules. A shared runtime still needs a first-load
+download per visitor origin; CDN hosting improves bandwidth and caching within
+a site but does not bypass cross-site cache partitioning.
+
 ## 5. Build and test locally
 
 ```sh

@@ -2,22 +2,28 @@ import { PhpCgiWebBase } from './vendor/php-cgi-wasm/PhpCgiWebBase.mjs';
 import PhpCgiWorker from './vendor/php-cgi-wasm/__PHP_WORKER_MODULE__';
 
 const RUNTIME_CONFIG = __RUNTIME_CONFIG__;
-const ASSET_HASHES = RUNTIME_CONFIG.assetHashes;
+const ASSET_URLS = RUNTIME_CONFIG.assetUrls || {};
 const CACHE_NAME = 'php-wasm-demo-assets';
+const RUNTIME_CACHE_NAME = 'php-wasm-static-runtime';
 const APP_STATIC_CACHE = 'php-wasm-demo-static';
 const HASH_LENGTH = 16;
 const baseUrl = new URL('./', import.meta.url);
 const scopePath = new URL('./', self.location.href).pathname;
 const prefix = scopePath + 'app/';
 const seed = RUNTIME_CONFIG.seed || null;
-const seedVersion = seed ? ASSET_HASHES[seed.asset] : null;
+const prefetchCache = caches.open(CACHE_NAME);
+const runtimeCachePromise = caches.open(RUNTIME_CACHE_NAME);
+const runtimeAssetUrls = new Set(
+  (RUNTIME_CONFIG.runtimeAssetUrls || []).map((url) => new URL(url, baseUrl).href),
+);
 
 function assetUrl(path) {
-  const key = path.replace(/^(\.\/|\/)+/, '');
-  const hash = ASSET_HASHES[key];
-  const suffix = hash ? '?h=' + hash : '';
-  return new URL(path + suffix, baseUrl).href;
+  const key = String(path).replace(/^(\.\/|\/)+/, '');
+  if (ASSET_URLS[key]) return new URL(ASSET_URLS[key], baseUrl).href;
+  return new URL(path, baseUrl).href;
 }
+
+const seedVersion = seed ? new URL(assetUrl('./' + seed.asset)).searchParams.get('h') : null;
 
 async function hashPrefix(buffer) {
   if (!globalThis.crypto?.subtle) return null;
@@ -27,26 +33,57 @@ async function hashPrefix(buffer) {
     .slice(0, HASH_LENGTH);
 }
 
+function cacheForUrl(url) {
+  const href = new URL(url, self.location.href).href;
+  return RUNTIME_CONFIG.sharedRuntime && runtimeAssetUrls.has(href)
+    ? runtimeCachePromise
+    : prefetchCache;
+}
+
+async function matchCached(url) {
+  const primary = await cacheForUrl(url);
+  const hit = await primary.match(url);
+  if (hit) return hit;
+  // Read caches from older builds or the other cache namespace if present.
+  const legacy = await (await prefetchCache).match(url);
+  if (legacy) return legacy;
+  const runtime = await (await runtimeCachePromise).match(url);
+  return runtime || undefined;
+}
+
+async function fetchVerified(request) {
+  const expectedHash = new URL(request.url).searchParams.get('h');
+  const response = await networkFetch(request);
+  if (!response.ok || !expectedHash) return response;
+  let actualHash = null;
+  try {
+    actualHash = await hashPrefix(await response.clone().arrayBuffer());
+  } catch {
+    // If the body cannot be buffered, return the network response unchanged.
+    return response;
+  }
+  if (actualHash && actualHash !== expectedHash) {
+    throw new Error(`Checksum mismatch for ${new URL(request.url).pathname}`);
+  }
+  try {
+    const cache = await cacheForUrl(request.url);
+    await cache.put(request.url, response.clone());
+  } catch {
+    // A cache write failure should not prevent the runtime from loading.
+  }
+  return response;
+}
+
 // The page prefetches runtime assets into Cache Storage with per-file progress.
 // Serve those responses to the PHP runtime so they are never fetched again.
-const prefetchCache = caches.open(CACHE_NAME);
+// Deferred/lazy runtime assets are fetched and verified here on first demand.
 const networkFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (input, init) => {
   const request = input instanceof Request ? input : new Request(input, init);
   if (request.method === 'GET') {
-    const cache = await prefetchCache;
-    const cached = await cache.match(request.url);
+    const cached = await matchCached(request.url);
     if (cached) return cached;
-    const expectedHash = new URL(request.url).searchParams.get('h');
-    const response = await networkFetch(input, init);
-    if (response.ok && expectedHash) {
-      try {
-        await cache.put(request.url, response.clone());
-      } catch {
-        // A cache write failure should not prevent the runtime from loading.
-      }
-    }
-    return response;
+    return fetchVerified(request);
   }
   return networkFetch(input, init);
 };

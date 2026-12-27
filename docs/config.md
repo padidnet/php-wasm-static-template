@@ -10,6 +10,7 @@ export default {
   phpVersion: "8.4",
   entrypoint: "index.php",
   docroot: "/preload/www",
+  sharedRuntime: null,
   extensions: [],
   preload: [],
   formShim: null,
@@ -30,6 +31,8 @@ export default {
 | Field | Purpose |
 | --- | --- |
 | `dependencies` | npm packages installed by `php-wasm-static install`. Use `@latest` to track upstream. Always include `php-cgi-wasm@latest`. |
+| `sharedRuntime` | Optional `{ manifestUrl }` (or URL string) pointing at a published runtime manifest. Runtime files are downloaded into the shared `php-wasm-static-runtime` cache and not copied into the app build. |
+| `runtimeOutDir` | Default output directory for `build-runtime` / `validate-runtime` (default `dist-runtime`). |
 | `phpVersion` | PHP runtime version shipped by `php-cgi-wasm` (default `"8.4"`). Selects `php<version>-cgi-worker.mjs`. |
 | `entrypoint` | PHP entry file under the virtual `/preload/www` docroot (default `"index.php"`). |
 | `docroot` | Virtual docroot for PHP-WASM (default `"/preload/www"`). |
@@ -69,6 +72,22 @@ Each entry describes an npm package and the files copied into the build:
   ],
 }
 ```
+
+Set `lazy: true` on an extension or on an individual file to defer its
+download from the initial loader manifest:
+
+```js
+{ package: "php-wasm-zlib", lazy: true, files: [/* ... */] }
+```
+
+Deferred files still appear in the app's asset URLs and confighashes, but the
+loader does not download them up front. The Service Worker fetches, SHA-256
+verifies, and caches them on first runtime demand (for example when PHP
+initializes an `ini: true` extension or opens a side library). Note that an
+extension loaded from `php.ini` is still requested during PHP startup, so its
+bytes move from the loader phase to the runtime-startup phase; truly optional
+extensions require an app/runtime integration that reloads PHP with the extra
+library.
 
 - Files with a `lib` definition are added to `sharedLibs` in the generated
   Service Worker. Set `ini: true` for PHP extensions and `ini: false` for
@@ -144,6 +163,53 @@ seed: {
   database; changing unrelated files leaves user data intact.
 - Apps that do not use SQLite can omit `seed` entirely and persist their own
   files under `/persist` or `/config` using PHP file functions.
+
+## `sharedRuntime` and runtime manifests
+
+Build a shared runtime artifact from a config with `php-wasm-static
+build-runtime`:
+
+```sh
+php-wasm-static build-runtime --project shared-runtime --out dist-runtime
+php-wasm-static validate-runtime --project shared-runtime --out dist-runtime
+```
+
+The output contains `vendor/...` runtime files and `runtime-manifest.json`:
+
+```json
+{
+  "version": 1,
+  "phpVersion": "8.4",
+  "files": [
+    {
+      "url": "vendor/php-cgi-wasm/<hash>.wasm?h=<sha256-prefix>",
+      "hash": "<sha256-prefix>",
+      "bytes": 12942504,
+      "label": "PHP 8.4 WebAssembly runtime"
+    }
+  ]
+}
+```
+
+Publish `dist-runtime/` to a static branch (for example the template repo's
+`gh-pages`). An app on the **same origin** references it with:
+
+```js
+sharedRuntime: {
+  manifestUrl: "https://padidnet.github.io/php-wasm-static-template/runtime-manifest.json",
+},
+```
+
+At app build time the builder fetches the runtime manifest, verifies that
+every runtime asset required by the app is present with the exact same content
+hash as the installed npm packages, and embeds those entries in
+`static/manifest.json` under `runtime.files`. The app does not copy the large
+runtime files into its own build. Runtime files are downloaded into the
+origin-wide `php-wasm-static-runtime` Cache Storage bucket, which same-origin
+apps share; app-specific files and pruning stay under the app's base path.
+Hosting the runtime on a different origin works only if that host sends
+permissive CORS headers, and browser cache partitioning still prevents sharing
+across unrelated top-level origins.
 
 ## `staticFileRequest`
 

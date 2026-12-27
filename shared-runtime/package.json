@@ -1,0 +1,5 @@
+{
+  "name": "php-wasm-static-shared-runtime",
+  "private": true,
+  "type": "module"
+}
