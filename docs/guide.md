@@ -187,7 +187,10 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
+  release:
+    types: [released]
   workflow_dispatch:
 permissions:
   contents: write
@@ -196,7 +199,7 @@ jobs:
     uses: padidnet/php-wasm-static-template/.github/workflows/static-demo.yml@main
     with:
       prepare_command: node scripts/fetch-adminer.mjs demo/adminer.php
-      publish: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      publish: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) || (github.event_name == 'release' && github.event.release.prerelease == false) }}
       publish_message: Update Adminer browser demo
 ```
 
@@ -210,13 +213,15 @@ The reusable workflow:
 2. `npm install`.
 3. Runs `prepare_command` (for example fetching upstream Adminer + checksum).
 4. Runs `php-wasm-static install` (installs runtime packages from config).
-5. Builds, validates, and (on main pushes) publishes `dist-static-demo/` to
-   `gh-pages` with the configured publisher identity.
+5. Builds, validates, and (on stable `v*` release tags, when a pre-release is
+   promoted to a release, or on explicit workflow dispatch) publishes
+   `dist-static-demo/` to `gh-pages` with the configured publisher identity.
 
 Then in GitHub:
 
 1. **Settings → Actions → General → Workflow permissions** → Read and write.
-2. Push to `main`; wait for the workflow to publish `gh-pages`.
+2. Push a stable `v*` release tag (or publish/promote a GitHub release); wait
+   for the workflow to publish `gh-pages`.
 3. **Settings → Pages** → Deploy from a branch → `gh-pages` → `/`.
 4. Open `https://<owner>.github.io/<repo>/`.
 

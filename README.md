@@ -94,7 +94,10 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
+  release:
+    types: [released]
   workflow_dispatch:
 permissions:
   contents: write
@@ -103,7 +106,7 @@ jobs:
     uses: padidnet/php-wasm-static-template/.github/workflows/static-demo.yml@main
     with:
       prepare_command: node scripts/fetch-your-app.mjs
-      publish: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      publish: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) || (github.event_name == 'release' && github.event.release.prerelease == false) }}
       publish_message: Update my browser demo
 ```
 
@@ -142,7 +145,7 @@ assets/logo.svg             default inline logo / favicon
 site.config.json            default loader title/tagline/repo link
 docs/                       guide, config reference, limitations, architecture
 examples/sqlite/            plain PHP + SQLite example app
-shared-runtime/             canonical shared runtime project (published via CI)
+shared-runtime/             canonical shared runtime project (published from release tags)
 ```
 
 ## How it works
