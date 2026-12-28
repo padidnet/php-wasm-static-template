@@ -20,6 +20,7 @@ export default {
   siteConfig: "site.config.json",
   logo: "assets/logo.svg",
   labels: { index: "Loading page", fallback: "Deep-link fallback" },
+  demoBanner: { title: "My Browser Demo" },
   publisher: { name: "your-bot", email: "you@example.com" },
   publishMessage: "Update static PHP-WASM demo",
   outDir: "dist-static-demo",
@@ -45,6 +46,7 @@ export default {
 | `siteConfig` | Path to loader branding JSON; project file overrides template default. |
 | `logo` | Path to inline logo SVG; project file overrides template default. |
 | `labels` | Manifest labels for `index.html` and `404.html`. |
+| `demoBanner` | Optional non-dismissible banner shown on the loader and in app pages (when `formShim` is enabled). Fields: `title`, `text`, `state`, `badge`; `false`/unset disables it. |
 | `publisher` | Git author/committer name/email used by `publish`. |
 | `publishMessage` | Default `gh-pages` commit message. |
 | `outDir` | Default output directory (default `dist-static-demo`). |
